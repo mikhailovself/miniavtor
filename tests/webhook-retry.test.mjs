@@ -10,6 +10,7 @@ function fixture() {
   const keys = new Map();
   let attempts = 0, fail = true, unavailable = false;
   const handler = runInNewContext(`${code}\nhandler`, {
+    gameDue: () => false,
     WEBHOOK_SECRET: "secret", REDIS_URL: "test", REDIS_TOKEN: "test",
     console: { error() {} },
     redis: async ([cmd, key, value, ...options]) => {

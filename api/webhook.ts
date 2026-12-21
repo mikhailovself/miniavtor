@@ -1937,6 +1937,7 @@ const profileUrl = (username: string | undefined) => username && /^[A-Za-z0-9_]{
 const profileLink = (uid: string, username?: string) => profileUrl(username) ?? `tg://user?id=${uid}`;
 
 async function mainView(user: User): Promise<View> {
+  const gameOpen = Date.now() >= Date.parse("2026-12-21T14:00:00+03:00") || isOwner(user.id);
   let text = "<b>📋 Менюшка</b>\n\nНу че, куда?";
   const liveTarget = isOwner(user.id) ? String((await redis(["GET", "live:owner"])) ?? "") : "";
   if (liveTarget) text += `\n\n⚠️ <b>Ты сейчас лично отвечаешь пользователю ${esc(liveTarget)}.</b>\nЛюбое обычное сообщение сюда уйдёт ему.\n🚪 /stoplive — выйти.`;
@@ -1945,6 +1946,8 @@ async function mainView(user: User): Promise<View> {
     text,
     kb: {
       inline_keyboard: [
+        ...(gameOpen ? [[urlBtn("🎮 Играть в автор.run", "https://sndcrft.ru/%D0%90%D0%92%D0%A2%D0%9E%D0%A0.RUN/")]] : []),
+        ...(isOwner(user.id) && Date.now() < Date.parse("2026-12-21T14:00:00+03:00") ? [[btn("👀 Превью рассылки", "gamepreview")]] : []),
         [btn("🤔 Чё я умею?", "abilities")],
         [btn("👥 Добавить в группу", "groupadd")],
         [btn("🛠 Инструменты", "tools")],
@@ -2894,6 +2897,9 @@ async function handleCallback(cb: any) {
       break;
     case "help":
       await show(await mainView(user));
+      break;
+    case "gamepreview":
+      if (isOwner(uid)) { await ack(); await gamePhoto(String(OWNER_ID)); return; }
       break;
     case "adm":
     case "admb":
@@ -5405,12 +5411,66 @@ async function handlePrivate(msg: any) {
 
 // ---------- Основной обработчик ----------
 
+import gameCover from "../lib/drop-cover.js";
+const gameStart = Date.parse("2026-12-21T14:00:00+03:00");
+function gameDue(){
+  return process.env.VERCEL_ENV === "production" && Date.now() >= gameStart && Date.now() < gameStart + 10*3600000;
+}
+async function gamePhoto(uid:string,file=""){
+  const cover=file ? null : new Blob([Uint8Array.from(Buffer.from(gameCover,"base64"))],{type:"image/jpeg"});
+  return tg("sendPhoto",{
+    chat_id:uid, ...(file?{photo:file}:{}),parse_mode:"HTML",
+    caption:"🎮 <b>автор.run уже в Мини Авторе!</b>\n\nБеги по крышам в бит, разбивай преграды на скейте и летай на паутине. Собери три звезды, чтобы открыть следующий трек.\n\nСколько монет заберёшь за один забег? Жми «Играть» и кидай рекорд друзьям.",
+    reply_markup:{inline_keyboard:[[{text:"🎮 Играть в автор.run",url:"https://sndcrft.ru/%D0%90%D0%92%D0%A2%D0%9E%D0%A0.RUN/"}]]}
+  },!cover?undefined:{field:"photo",name:"avtor-run.jpg",blob:cover});
+}
+async function runGameDrop(){
+  const k="launch:avtor-run:20261221", start=Date.now();
+  if(!gameDue() || await redis(["GET",k+":done"]))return;
+  if(await redis(["SET",k+":lock","1","NX","EX",330])!=="OK")return;
+  try {
+    let ids:string[]=JSON.parse(String(await redis(["GET",k+":list"])||"null"));
+    if(!ids){
+      ids=await broadcastRecipients();
+      await redis(["SET",k+":list",JSON.stringify(ids),"EX",86400]);
+    }
+    let file=String(await redis(["GET",k+":file"])||"");
+
+    for(let i=Number(await redis(["GET",k+":next"])||0);i<ids.length;i++){
+      if(Date.now()-start>215000||!gameDue())return;
+      const uid=ids[i], intent=k+":intent:"+uid;
+      if(Number(await redis(["SISMEMBER","users",uid]))===1 && String(await redis(["SISMEMBER","banned",uid]))==="0" && await redis(["SET",intent,"1","NX","EX",86400])==="OK"){
+        const result=await gamePhoto(uid,file).catch(()=>({ok:false,error_code:0} as any));
+        if(Number(result.error_code)===429){
+          await redis(["DEL",intent]);
+          await new Promise(r=>setTimeout(r,1000*Math.min(45,Number(result.parameters?.retry_after)||3)));
+          i--;continue;
+        }
+        if(!file && result.ok){
+          file=String(result.result?.photo?.at(-1)?.file_id||"");
+          if(file)await redis(["SET",k+":file",file,"EX",86400]);
+        }
+        await redis(["HINCRBY",k+":stats",result.ok?"sent":"failed",1]);
+        await new Promise(r=>setTimeout(r,60));
+      }
+      await redis(["SET",k+":next",String(i+1),"EX",86400]);
+    }
+    await redis(["SET",k+":done","1"]);
+    const stats=toObj(await redis(["HGETALL",k+":stats"]));
+    await tg("sendMessage",{chat_id:OWNER_ID,text:"автор.run · отправлено "+(stats.sent||0)+" из "+ids.length+", ошибок "+(stats.failed||0)});
+  }finally{await redis(["DEL",k+":lock"])}
+}
+
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   // Ежедневные напоминания: Vercel Cron дёргает этот адрес (см. vercel.json)
   if (req.method === "GET" && req.query?.cron !== undefined) {
     if (!CRON_SECRET) return res.status(503).send("cron secret is not configured");
     if (req.headers.authorization !== `Bearer ${CRON_SECRET}`) return res.status(401).send("unauthorized");
     if (!REDIS_URL || !REDIS_TOKEN) return res.status(503).send("redis is not configured");
+    if(req.query.cron==="game") {
+      await runGameDrop()
+      return res.status(200).send("ok")
+    }
     const [result] = await Promise.all([runScheduledJobs(), runBroadcast(10000)]);
     return res.status(result.failed ? 500 : 200).send(`reminders ${result.reminders}, outreach ${result.outreach}`);
   }
@@ -5427,6 +5487,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const upd = req.body;
   if (!Number.isSafeInteger(upd?.update_id)) return res.status(400).send("invalid update");
   if (!REDIS_URL || !REDIS_TOKEN) return res.status(503).send("redis is not configured");
+  if (gameDue()) waitUntil(runGameDrop().catch(() => console.error("game drop interrupted")))
   const doneKey = `update:done:${upd.update_id}`;
   const lockKey = `update:processing:${upd.update_id}`;
   // Lease exceeds the configured 300-second function lifetime. A killed worker

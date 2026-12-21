@@ -12,6 +12,7 @@ const code = stripTypeScriptTypes(source.slice(start).replace("export default ",
 async function request(secret, header) {
   let processed = 0;
   const handler = runInNewContext(`${code}\nhandler`, {
+    gameDue: () => false,
     WEBHOOK_SECRET: secret,
     REDIS_URL: "https://redis.test",
     REDIS_TOKEN: "test",

@@ -1,0 +1,30 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { stripTypeScriptTypes } from "node:module";
+import { runInNewContext } from "node:vm";
+const source=readFileSync(new URL("../api/webhook.ts",import.meta.url),"utf8");
+const code=stripTypeScriptTypes(source.slice(source.indexOf("const gameStart ="),source.indexOf("export default async function handler(")));
+test("release gate, owner preview, blocked users, photo reuse and duplicate trigger", async()=>{
+ const db=new Map(), sent=[];
+ let time=Date.parse("2026-12-21T10:59:59Z");
+ const env={VERCEL_ENV:"production"};
+ const f=runInNewContext(code+"\n({runGameDrop,gamePhoto})",{
+  process:{env},Date:{parse:Date.parse,now:()=>time},Buffer,Blob,gameCover:"YQ==",OWNER_ID:"11",
+  setTimeout:fn=>fn(),toObj:()=>({}),broadcastRecipients:async()=>["22","33","44"],
+  redis:async([cmd,k,v,...rest])=>{
+   if(cmd==="GET")return db.get(k);
+   if(cmd==="SISMEMBER")return k==="users"||v==="33"?1:0;
+   if(cmd==="SET"){if(rest.includes("NX")&&db.has(k))return null;db.set(k,v);return "OK"}
+   if(cmd==="DEL")db.delete(k);
+  },
+  tg:async(method,payload,upload)=>{sent.push({method,payload,upload});return {ok:true,result:{photo:[{file_id:"cached"}]}}}
+ });
+ await f.runGameDrop();assert.equal(sent.length,0);
+ await f.gamePhoto("11");assert.equal(sent.pop().payload.chat_id,"11");assert.equal(db.size,0);
+ time+=1000;env.VERCEL_ENV="preview";await f.runGameDrop();assert.equal(sent.length,0);
+ env.VERCEL_ENV="production";await Promise.all([f.runGameDrop(),f.runGameDrop()]);await f.runGameDrop();
+ assert.deepEqual(sent.map(r=>r.payload.chat_id),["22","44","11"]);
+ assert.equal(sent[0].upload.field,"photo");assert.equal(sent[1].payload.photo,"cached");
+ assert.equal(decodeURI(sent[0].payload.reply_markup.inline_keyboard[0][0].url),"https://sndcrft.ru/АВТОР.RUN/");
+});
