@@ -1946,7 +1946,7 @@ async function mainView(user: User): Promise<View> {
     text,
     kb: {
       inline_keyboard: [
-        ...(gameOpen ? [[urlBtn("🎮 Играть в автор.run", "https://sndcrft.ru/%D0%90%D0%92%D0%A2%D0%9E%D0%A0.RUN/")]] : []),
+        ...(gameOpen ? [[{ ...urlBtn("🎮 Играть в автор.run", "https://sndcrft.ru/%D0%90%D0%92%D0%A2%D0%9E%D0%A0.RUN/"), style: "danger" as const }]] : []),
         ...(isOwner(user.id) && Date.now() < Date.parse("2026-12-21T14:00:00+03:00") ? [[btn("👀 Превью рассылки", "gamepreview")]] : []),
         [btn("🤔 Чё я умею?", "abilities")],
         [btn("👥 Добавить в группу", "groupadd")],
@@ -5420,7 +5420,7 @@ async function gamePhoto(uid:string,file=""){
   const cover=file ? null : new Blob([Uint8Array.from(Buffer.from(gameCover,"base64"))],{type:"image/jpeg"});
   return tg("sendPhoto",{
     chat_id:uid, ...(file?{photo:file}:{}),parse_mode:"HTML",
-    caption:"🎮 <b>автор.run уже в Мини Авторе!</b>\n\nБеги по крышам в бит, разбивай преграды на скейте и летай на паутине. Собери три звезды, чтобы открыть следующий трек.\n\nСколько монет заберёшь за один забег? Жми «Играть» и кидай рекорд друзьям.",
+    caption:"🎮 теперь ещё и <b>автор.run</b> ! да-да, игруля)\n\nБеги по крышам под крутые треки, которые нравки автору)) Разбивай преграды на скейте и летай на паутине. Собирай звезды и открывай новые треки!\n\nСможешь дойти до ДИНАСТИИ? Я не верю) Жми «Играть» и кидай игру друзьям, чтобы соревноваться и делиться рекордами!",
     reply_markup:{inline_keyboard:[[{text:"🎮 Играть в автор.run",url:"https://sndcrft.ru/%D0%90%D0%92%D0%A2%D0%9E%D0%A0.RUN/"}]]}
   },!cover?undefined:{field:"photo",name:"avtor-run.jpg",blob:cover});
 }
