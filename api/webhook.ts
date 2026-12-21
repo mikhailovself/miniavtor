@@ -1937,7 +1937,7 @@ const profileUrl = (username: string | undefined) => username && /^[A-Za-z0-9_]{
 const profileLink = (uid: string, username?: string) => profileUrl(username) ?? `tg://user?id=${uid}`;
 
 async function mainView(user: User): Promise<View> {
-  const gameOpen = Date.now() >= Date.parse("2026-12-21T14:00:00+03:00") || isOwner(user.id);
+  const gameOpen = Date.now() >= gameStart || isOwner(user.id);
   let text = "<b>📋 Менюшка</b>\n\nНу че, куда?";
   const liveTarget = isOwner(user.id) ? String((await redis(["GET", "live:owner"])) ?? "") : "";
   if (liveTarget) text += `\n\n⚠️ <b>Ты сейчас лично отвечаешь пользователю ${esc(liveTarget)}.</b>\nЛюбое обычное сообщение сюда уйдёт ему.\n🚪 /stoplive — выйти.`;
@@ -1947,7 +1947,7 @@ async function mainView(user: User): Promise<View> {
     kb: {
       inline_keyboard: [
         ...(gameOpen ? [[{ ...urlBtn("🎮 Играть в автор.run", "https://sndcrft.ru/%D0%90%D0%92%D0%A2%D0%9E%D0%A0.RUN/"), style: "danger" as const }]] : []),
-        ...(isOwner(user.id) && Date.now() < Date.parse("2026-12-21T14:00:00+03:00") ? [[btn("👀 Превью рассылки", "gamepreview")]] : []),
+        ...(isOwner(user.id) && Date.now() < gameStart ? [[btn("👀 Превью рассылки", "gamepreview")]] : []),
         [btn("🤔 Чё я умею?", "abilities")],
         [btn("👥 Добавить в группу", "groupadd")],
         [btn("🛠 Инструменты", "tools")],
@@ -5412,9 +5412,9 @@ async function handlePrivate(msg: any) {
 // ---------- Основной обработчик ----------
 
 import gameCover from "../lib/drop-cover.js";
-const gameStart = Date.parse("2026-12-21T14:00:00+03:00");
+const gameStart = Date.parse("2026-12-21T16:00:00+03:00");
 function gameDue(){
-  return process.env.VERCEL_ENV === "production" && Date.now() >= gameStart && Date.now() < gameStart + 10*3600000;
+  return process.env.VERCEL_ENV === "production" && Date.now() >= gameStart && Date.now() < Date.parse("2026-12-22T00:00:00+03:00");
 }
 async function gamePhoto(uid:string,file=""){
   const cover=file ? null : new Blob([Uint8Array.from(Buffer.from(gameCover,"base64"))],{type:"image/jpeg"});

@@ -5,9 +5,13 @@ import { stripTypeScriptTypes } from "node:module";
 import { runInNewContext } from "node:vm";
 const source=readFileSync(new URL("../api/webhook.ts",import.meta.url),"utf8");
 const code=stripTypeScriptTypes(source.slice(source.indexOf("const gameStart ="),source.indexOf("export default async function handler(")));
+test("game cron starts on Dec 21 at 16:00 Moscow", () => {
+ const {crons}=JSON.parse(readFileSync(new URL("../vercel.json",import.meta.url),"utf8"));
+ assert.deepEqual(crons.filter(c=>c.path==="/api/webhook?cron=game").map(c=>c.schedule),["0 13 21 12 *"]);
+});
 test("release gate, owner preview, blocked users, photo reuse and duplicate trigger", async()=>{
  const db=new Map(), sent=[];
- let time=Date.parse("2026-12-21T10:59:59Z");
+ let time=Date.parse("2026-12-21T11:00:00Z");
  const env={VERCEL_ENV:"production"};
  const f=runInNewContext(code+"\n({runGameDrop,gamePhoto})",{
   process:{env},Date:{parse:Date.parse,now:()=>time},Buffer,Blob,gameCover:"YQ==",OWNER_ID:"11",
@@ -20,6 +24,8 @@ test("release gate, owner preview, blocked users, photo reuse and duplicate trig
   },
   tg:async(method,payload,upload)=>{sent.push({method,payload,upload});return {ok:true,result:{photo:[{file_id:"cached"}]}}}
  });
+ await f.runGameDrop();assert.equal(sent.length,0);
+ time=Date.parse("2026-12-21T12:59:59Z");
  await f.runGameDrop();assert.equal(sent.length,0);
  await f.gamePhoto("11");assert.equal(sent.pop().payload.chat_id,"11");assert.equal(db.size,0);
  time+=1000;env.VERCEL_ENV="preview";await f.runGameDrop();assert.equal(sent.length,0);

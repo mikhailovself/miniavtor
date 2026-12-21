@@ -12,7 +12,7 @@ const code = stripTypeScriptTypes(source.slice(start, end));
 
 test("start menu leads to abilities, ordinary group and secretary", async () => {
   const views = runInNewContext(`${code}\n({ mainView, abilitiesView, regularGroupView, secretaryView })`, {
-    Date: { now: () => 0, parse: Date.parse }, isOwner: () => false,
+    Date: { now: () => 0, parse: Date.parse }, gameStart: 1, isOwner: () => false,
     redis: async () => null,
     botName: async () => "example_bot",
     btn: (text, callback_data) => ({ text, callback_data }),
