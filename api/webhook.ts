@@ -5471,6 +5471,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       await runGameDrop()
       return res.status(200).send("ok")
     }
+    // The game-only credential must not enable unrelated dormant campaigns.
+    if (CRON_SECRET.startsWith("game20261221_")) return res.status(200).send("game-only schedule");
     const [result] = await Promise.all([runScheduledJobs(), runBroadcast(10000)]);
     return res.status(result.failed ? 500 : 200).send(`reminders ${result.reminders}, outreach ${result.outreach}`);
   }
