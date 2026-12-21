@@ -1926,7 +1926,7 @@ type View = { text: string; kb: { inline_keyboard: Button[][] } };
 const btn = (text: string, data: string): Button => {
   const action = data.split(":")[0];
   const danger = new Set(["delyes", "profdelyes", "disyes", "bstop", "memclear", "pmforget"]);
-  const success = new Set(["bgo", "profgo", "profend", "brun", "bretry", "whset", "tools"]);
+  const success = new Set(["gamelaunch", "bgo", "profgo", "profend", "brun", "bretry", "whset", "tools"]);
   const style = danger.has(action) ? "danger" : success.has(action) ? "success" : undefined;
   return { text, callback_data: data, ...(style ? { style } : {}) };
 };
@@ -1947,7 +1947,6 @@ async function mainView(user: User): Promise<View> {
     kb: {
       inline_keyboard: [
         ...(gameOpen ? [[{ ...urlBtn("🎮 Играть в автор.run", "https://sndcrft.ru/%D0%90%D0%92%D0%A2%D0%9E%D0%A0.RUN/"), style: "danger" as const }]] : []),
-        ...(isOwner(user.id) && Date.now() < gameStart ? [[btn("👀 Превью рассылки", "gamepreview")]] : []),
         [btn("🤔 Чё я умею?", "abilities")],
         [btn("👥 Добавить в группу", "groupadd")],
         [btn("🛠 Инструменты", "tools")],
@@ -2159,6 +2158,7 @@ async function adminView(): Promise<View> {
     kb: { inline_keyboard: [
       [btn("🎛 Поведение бота", "admb"), btn("👥 Люди и рассылка", "admp")],
       [btn("🖼 Мемы и канал", "admm"), btn("🛠 Система", "admsys")],
+      [btn("👀 Превью рассылки · автор.run", "gamepreview")],
       [btn("🧪 Тесты функций", "featuretests")],
       [backBtn("menu", "⬅️ В меню")],
     ] },
@@ -2899,8 +2899,15 @@ async function handleCallback(cb: any) {
       await show(await mainView(user));
       break;
     case "gamepreview":
-      if (isOwner(uid)) { await ack(); await gamePhoto(String(OWNER_ID)); return; }
-      break;
+    case "gamelaunch":
+      if (!isOwner(uid) || String(chatId) !== uid) { await ack(); return; }
+      if (action === "gamepreview") {
+        await ack();
+        await gamePhoto(uid, "", true);
+      } else {
+        await ack(await startGameDrop(uid));
+      }
+      return;
     case "adm":
     case "admb":
     case "admp":
@@ -5413,22 +5420,32 @@ async function handlePrivate(msg: any) {
 
 import gameCover from "../lib/drop-cover.js";
 const gameStart = Date.parse("2026-12-21T16:00:00+03:00");
-function gameDue(){
-  return process.env.VERCEL_ENV === "production" && Date.now() >= gameStart && Date.now() < Date.parse("2026-12-22T00:00:00+03:00");
-}
-async function gamePhoto(uid:string,file=""){
+async function gamePhoto(uid:string,file="",preview=false){
   const cover=file ? null : new Blob([Uint8Array.from(Buffer.from(gameCover,"base64"))],{type:"image/jpeg"});
   return tg("sendPhoto",{
     chat_id:uid, ...(file?{photo:file}:{}),parse_mode:"HTML",
-    caption:"🎮 теперь ещё и <b>автор.run</b> ! да-да, игруля)\n\nБеги по крышам под крутые треки, которые нравки автору)) Разбивай преграды на скейте и летай на паутине. Собирай звезды и открывай новые треки!\n\nСможешь дойти до ДИНАСТИИ? Я не верю) Жми «Играть» и кидай игру друзьям, чтобы соревноваться и делиться рекордами!",
-    reply_markup:{inline_keyboard:[[{text:"🎮 Играть в автор.run",url:"https://sndcrft.ru/%D0%90%D0%92%D0%A2%D0%9E%D0%A0.RUN/"}]]}
+    caption:"🎮 теперь ещё и <b>автор.run</b>!\n\nБеги по крышам под крутые треки, которые нравки автору)) Разбивай преграды на скейте и летай на паутине. Собирай звезды и открывай новые треки!\n\nСможешь дойти до ДИНАСТИИ? Я не верю) Жми «Играть» и кидай игру друзьям, чтобы соревноваться и делиться рекордами!",
+    reply_markup:{inline_keyboard:[[{text:"🎮 Играть в автор.run",url:"https://sndcrft.ru/%D0%90%D0%92%D0%A2%D0%9E%D0%A0.RUN/"}],
+      ...(preview && isOwner(uid) ? [[btn("🚀 Запустить рассылку", "gamelaunch")]] : [])
+    ]}
   },!cover?undefined:{field:"photo",name:"avtor-run.jpg",blob:cover});
 }
+const gameKey = "launch:avtor-run:20261221";
+async function startGameDrop(uid:string) {
+  if (!isOwner(uid) || process.env.VERCEL_ENV !== "production") return "Запуск недоступен";
+  if (await redis(["GET",gameKey+":done"])) return "Рассылка уже завершена";
+  if (await redis(["GET",gameKey+":lock"])) return "Рассылка уже идёт";
+  if (await redis(["SET",gameKey+":manual","1","EX",43200]) !== "OK") return "Не удалось запустить рассылку";
+  waitUntil(runGameDrop().catch(() => console.error("game drop interrupted")));
+  return "Рассылка запущена";
+}
+
 async function runGameDrop(){
-  const k="launch:avtor-run:20261221", start=Date.now();
-  if(!gameDue() || await redis(["GET",k+":done"]))return;
+  const k=gameKey, start=Date.now();
+  if(process.env.VERCEL_ENV !== "production" || !await redis(["GET",k+":manual"]))return;
   if(await redis(["SET",k+":lock","1","NX","EX",330])!=="OK")return;
   try {
+    if(await redis(["GET",k+":done"]))return;
     let ids:string[]=JSON.parse(String(await redis(["GET",k+":list"])||"null"));
     if(!ids){
       ids=await broadcastRecipients();
@@ -5437,7 +5454,7 @@ async function runGameDrop(){
     let file=String(await redis(["GET",k+":file"])||"");
 
     for(let i=Number(await redis(["GET",k+":next"])||0);i<ids.length;i++){
-      if(Date.now()-start>215000||!gameDue())return;
+      if(Date.now()-start>215000)return;
       const uid=ids[i], intent=k+":intent:"+uid;
       if(Number(await redis(["SISMEMBER","users",uid]))===1 && String(await redis(["SISMEMBER","banned",uid]))==="0" && await redis(["SET",intent,"1","NX","EX",86400])==="OK"){
         const result=await gamePhoto(uid,file).catch(()=>({ok:false,error_code:0} as any));
@@ -5456,6 +5473,7 @@ async function runGameDrop(){
       await redis(["SET",k+":next",String(i+1),"EX",86400]);
     }
     await redis(["SET",k+":done","1"]);
+    await redis(["DEL",k+":manual"]);
     const stats=toObj(await redis(["HGETALL",k+":stats"]));
     await tg("sendMessage",{chat_id:OWNER_ID,text:"автор.run · отправлено "+(stats.sent||0)+" из "+ids.length+", ошибок "+(stats.failed||0)});
   }finally{await redis(["DEL",k+":lock"])}
@@ -5467,10 +5485,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (!CRON_SECRET) return res.status(503).send("cron secret is not configured");
     if (req.headers.authorization !== `Bearer ${CRON_SECRET}`) return res.status(401).send("unauthorized");
     if (!REDIS_URL || !REDIS_TOKEN) return res.status(503).send("redis is not configured");
-    if(req.query.cron==="game") {
-      await runGameDrop()
-      return res.status(200).send("ok")
-    }
+    if (req.query.cron === "game") return res.status(410).send("disabled");
     // The game-only credential must not enable unrelated dormant campaigns.
     if (CRON_SECRET.startsWith("game20261221_")) return res.status(200).send("game-only schedule");
     const [result] = await Promise.all([runScheduledJobs(), runBroadcast(10000)]);
@@ -5489,12 +5504,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const upd = req.body;
   if (!Number.isSafeInteger(upd?.update_id)) return res.status(400).send("invalid update");
   if (!REDIS_URL || !REDIS_TOKEN) return res.status(503).send("redis is not configured");
-  if (gameDue()) waitUntil(runGameDrop().catch(() => console.error("game drop interrupted")))
   const doneKey = `update:done:${upd.update_id}`;
   const lockKey = `update:processing:${upd.update_id}`;
   // Lease exceeds the configured 300-second function lifetime. A killed worker
   // cannot leave a permanent lock; concurrent delivery must remain retryable.
   try {
+    // Resume only a campaign already started by the owner.
+    if (await redis(["GET", "launch:avtor-run:20261221:manual"])) {
+      waitUntil(runGameDrop().catch(() => console.error("game drop interrupted")));
+    }
     if (await redis(["GET", doneKey])) return res.status(200).send("ok");
     if (await redis(["SET", lockKey, "1", "NX", "EX", 330]) !== "OK") return res.status(503).send("update is processing");
     // Another worker may have completed between GET and lock acquisition.
